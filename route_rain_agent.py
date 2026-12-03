@@ -5,11 +5,13 @@ import sqlite3
 from datetime import datetime, timezone
 import requests
 from google import genai
+from dotenv import load_dotenv
+from google.genai import types
 
 DB_PATH = "agent_memory.db"
 USER_AGENT = "RouteWeatherAgent/1.0"
 
-
+load_dotenv()
 # ---------------------------------------------------------------------------
 # 1. SQLite Long-Term Memory Store
 # ---------------------------------------------------------------------------
@@ -318,7 +320,11 @@ def run_session(user_id: str, user_prompt: str, max_iterations: int = 8) -> str:
     if not os.environ.get("GEMINI_API_KEY"):
         raise RuntimeError("GEMINI_API_KEY environment variable is not set.")
 
-    client = genai.Client()
+    client = genai.Client(
+        http_options=types.HttpOptions(
+            timeout=30_000  # 30 seconds in milliseconds (not seconds!)
+        )
+    )
     store = MemoryStore()
     existing_memories = store.get_all_memories(user_id)
 
@@ -347,16 +353,20 @@ def run_session(user_id: str, user_prompt: str, max_iterations: int = 8) -> str:
     print(f"Loaded preferences: {existing_memories}")
     print(f"User: {user_prompt}\n")
 
-    
+    print(f"Interaction creating...\n")
+
     interaction = client.interactions.create(
-        model="gemini-3.8-flash",
+        model="gemini-3.5-flash-lite",
         system_instruction=system_instruction,
         input=user_prompt,
         tools=TOOL_SCHEMAS,
     )
 
+    print(f"Interaction created...\n")
+
     '''Build the Think-Act-Observe loop'''
     for step in range(1, max_iterations + 1):
+        print(f"Iteration #{step}...\n")
         tool_calls = [s for s in interaction.steps if s.type == "function_call"]
         if not tool_calls:
             return interaction.output_text
@@ -378,7 +388,7 @@ def run_session(user_id: str, user_prompt: str, max_iterations: int = 8) -> str:
             })
 
         interaction = client.interactions.create(
-            model="gemini-3.8-flash",
+            model="gemini-3.5-flash-lite",
             previous_interaction_id=interaction.id,
             tools=TOOL_SCHEMAS,
             input=tool_results,
